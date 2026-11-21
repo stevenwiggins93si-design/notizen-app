@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Notizen</title>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1c1b" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Notizen">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="phone">
+    <header class="top">
+      <h1>Notizen</h1>
+      <button class="icon-btn" id="btn-settings" aria-label="Einstellungen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </button>
+    </header>
+
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <div class="chips" id="chips"></div>
+
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden>Keine offenen Aufgaben hier.</p>
+
+    <section class="done-section" id="done-section" hidden>
+      <button class="done-toggle" id="done-toggle">
+        <span class="chev" aria-hidden="true">›</span> Erledigt (<span id="done-count">0</span>)
+      </button>
+      <ul class="list done" id="done-list" hidden></ul>
+      <button class="link-btn" id="clear-done" hidden>Erledigte löschen</button>
+    </section>
+
+    <div class="spacer"></div>
+  </main>
+
+  <form class="add-bar" id="add-form" autocomplete="off">
+    <input type="text" id="add-input" placeholder="Neue Aufgabe" enterkeyhint="done" maxlength="200">
+    <button type="submit" class="add-btn" aria-label="Hinzufügen">+</button>
+  </form>
+
+  <div class="toast" id="toast" hidden>
+    <span id="toast-text"></span>
+    <button id="toast-undo">Rückgängig</button>
+  </div>
+
+  <!-- Aufgabe bearbeiten -->
+  <dialog id="edit-dialog" class="sheet">
+    <form method="dialog" id="edit-form">
+      <label class="field-label" for="edit-text">Aufgabe</label>
+      <input type="text" id="edit-text" maxlength="200" required>
+
+      <span class="field-label">Zeitraum</span>
+      <div class="seg" id="edit-horizon"></div>
+
+      <span class="field-label">Projekt</span>
+      <div class="chips wrap" id="edit-project"></div>
+
+      <label class="check-row">
+        <input type="checkbox" id="edit-prio"> Wichtig
+      </label>
+
+      <div class="sheet-actions">
+        <button type="button" class="danger" id="edit-delete">Löschen</button>
+        <span class="grow"></span>
+        <button type="button" id="edit-cancel">Abbrechen</button>
+        <button type="submit" class="primary" id="edit-save">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Einstellungen -->
+  <dialog id="settings-dialog" class="sheet">
+    <div class="sheet-head">
+      <h2>Einstellungen</h2>
+      <button class="icon-btn" id="settings-close" aria-label="Schließen">✕</button>
+    </div>
+
+    <h3>Projekte</h3>
+    <ul class="proj-list" id="proj-list"></ul>
+    <button id="proj-add-settings">+ Projekt anlegen</button>
+
+    <h3>Sicherung</h3>
+    <p class="hint">Deine Aufgaben liegen nur auf diesem Gerät. Speichere ab und zu eine Sicherung, z.&nbsp;B. in deinen Downloads.</p>
+    <p class="hint" id="last-backup"></p>
+    <div class="row">
+      <button id="btn-export">Sicherung speichern</button>
+      <button id="btn-import">Sicherung laden</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
+    <p class="hint small" id="storage-info"></p>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
