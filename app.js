@@ -625,21 +625,26 @@ const addInput = $('add-input');
 let sprache = null; // wird erst beim ersten Tippen geladen
 let micBusy = false; // Modell lädt oder Text wird erkannt
 let micZiel = 'kurz'; // Reiter, auf dem die Aufnahme gestartet wurde
-let ladeProzent = null;
+let ladeStatus = null; // { teil, prozent } während Engine/Modell laden, 'starten' beim Aufbau
+
+const LADE_TEXT = { engine: 'Rechen-Engine lädt (1/2)', modell: 'Sprachmodell lädt (2/2)' };
 
 function micStatus(s) {
-  if (s.phase === 'laden') ladeProzent = s.prozent ?? 0;
-  if (s.phase === 'bereit') ladeProzent = null;
-  const laedt = ladeProzent !== null && ladeProzent < 100;
-  micBusy = !sprache?.nimmtAuf && (s.phase === 'laden' || s.phase === 'erkennen');
-  micBtn.classList.toggle('rec', !!sprache?.nimmtAuf);
+  if (s.phase === 'laden') ladeStatus = { teil: s.teil, prozent: s.prozent ?? 0 };
+  else if (s.phase === 'starten') ladeStatus = 'starten';
+  else if (s.phase === 'erkennen' || s.phase === 'bereit') ladeStatus = s.phase === 'bereit' ? null : ladeStatus;
+  const rec = !!sprache?.nimmtAuf;
+  micBusy = !rec && ['laden', 'starten', 'erkennen'].includes(s.phase);
+  micBtn.classList.toggle('rec', rec);
   micBtn.classList.toggle('busy', micBusy);
-  micBtn.setAttribute('aria-label', sprache?.nimmtAuf ? 'Aufnahme beenden' : 'Sprachnotiz aufnehmen');
-  if (sprache?.nimmtAuf) {
-    addInput.placeholder = laedt
-      ? `Ich höre zu … (Sprachmodell ${ladeProzent} %)`
-      : 'Ich höre zu … zum Beenden 🎤 tippen';
-  } else if (laedt) addInput.placeholder = `Sprachmodell lädt … ${ladeProzent} % (Bildschirm anlassen)`;
+  micBtn.setAttribute('aria-label', rec ? 'Aufnahme beenden' : micBusy ? 'Abbrechen' : 'Sprachnotiz aufnehmen');
+
+  let lade = '';
+  if (ladeStatus === 'starten') lade = 'Sprachmodell wird gestartet …';
+  else if (ladeStatus) lade = `${LADE_TEXT[ladeStatus.teil] || 'Lädt'} … ${ladeStatus.prozent} %`;
+
+  if (rec) addInput.placeholder = lade ? `Ich höre zu … (${lade})` : 'Ich höre zu … zum Beenden 🎤 tippen';
+  else if (lade) addInput.placeholder = lade + (ladeStatus === 'starten' ? '' : ' – Bildschirm anlassen');
   else if (s.phase === 'erkennen') addInput.placeholder = 'Wird erkannt …';
   else addInput.placeholder = placeholder();
 }
@@ -658,18 +663,24 @@ async function micStoppen() {
     }
   } catch (err) {
     micStatus({ phase: 'bereit' });
-    const netz = /fetch|network|load|Netz/i.test(err.message);
+    if (err.message === 'Abgebrochen') return;
+    const netz = /fetch|network|load|Netz|HTTP/i.test(err.message);
     alert('Spracherkennung fehlgeschlagen: ' + err.message +
-      (netz ? '\n\nDas Sprachmodell konnte nicht vollständig geladen werden. Bitte im WLAN nochmal versuchen und den Bildschirm dabei anlassen – bereits Geladenes bleibt gespeichert.' : ''));
+      (netz ? '\n\nDer Download wurde unterbrochen. Bitte im WLAN nochmal versuchen und den Bildschirm dabei anlassen – bereits Geladenes bleibt gespeichert.' : ''));
   }
 }
 
 micBtn.addEventListener('click', async () => {
   try {
+    // Während Laden/Erkennen: Antippen bietet Abbrechen an (statt toter Knopf)
+    if (micBusy && sprache) {
+      if (confirm('Spracherkennung abbrechen?\n\nBereits Heruntergeladenes bleibt gespeichert.')) sprache.zuruecksetzen();
+      return;
+    }
     if (!sprache) {
       const mod = await import('./sprache.js');
       if (!mod.modellSchonGeladen() &&
-          !confirm('Für die Spracherkennung wird einmalig ein Sprachmodell geladen (ca. 80 MB, am besten im WLAN).\n\nDeine Aufnahmen bleiben auf dem Handy und werden nicht hochgeladen.\n\nJetzt laden?')) return;
+          !confirm('Für die Spracherkennung werden einmalig ca. 100 MB geladen (Rechen-Engine + Sprachmodell, am besten im WLAN, Bildschirm anlassen).\n\nDeine Aufnahmen bleiben auf dem Handy und werden nicht hochgeladen.\n\nJetzt laden?')) return;
       sprache = new mod.Sprache({ onStatus: micStatus, onAutoStop: micStoppen });
     }
     if (sprache.nimmtAuf) await micStoppen();
@@ -682,6 +693,30 @@ micBtn.addEventListener('click', async () => {
     alert(msg);
   }
 });
+
+/* Einstellungen: Status der Spracherkennung */
+async function renderSpracheInfo() {
+  const box = $('sprache-info');
+  if (!box) return;
+  const mod = await import('./sprache.js');
+  let teile = [mod.modellSchonGeladen() ? 'Sprachmodell ist auf dem Handy gespeichert.' : 'Sprachmodell noch nicht geladen.'];
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.usage) teile.push(`Belegter Speicher der App: ${Math.round(est.usage / 1e6)} MB.`);
+  } catch {}
+  const f = mod.letzterFehler();
+  if (f) teile.push(`Letzter Fehler (${new Date(f.zeit).toLocaleString('de-DE')}): ${f.msg}`);
+  box.textContent = teile.join(' ');
+}
+$('sprache-reset').addEventListener('click', async () => {
+  if (!confirm('Sprachmodell vom Handy löschen?\nBeim nächsten Mikrofon-Tippen wird es neu geladen (ca. 100 MB).')) return;
+  sprache?.zuruecksetzen();
+  sprache = null;
+  const mod = await import('./sprache.js');
+  await mod.modellLoeschen();
+  renderSpracheInfo();
+});
+$('btn-settings').addEventListener('click', renderSpracheInfo);
 
 micBtn.hidden = !(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.Worker);
 

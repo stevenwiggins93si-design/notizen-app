@@ -1,7 +1,10 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei Änderungen an den App-Dateien VERSION hochzählen, damit Handys das Update laden.
-const VERSION = 'notizen-v3';
+const VERSION = 'notizen-v4';
 const CDN_CACHE = 'notizen-cdn-v1'; // Bibliotheken mit fester Versionsnummer, bleiben bei Updates erhalten
+// Sprach-Bibliothek + Rechen-Engine (./vendor/, ~23 MB): fest versioniert, bleiben bei App-Updates erhalten.
+// Bei neuer transformers.js-Version: Dateien in vendor/ tauschen UND diesen Namen hochzählen.
+const VENDOR_CACHE = 'notizen-vendor-v1';
 const FILES = [
   './',
   './index.html',
@@ -23,7 +26,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== CDN_CACHE && !k.startsWith('transformers'))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== CDN_CACHE && k !== VENDOR_CACHE && !k.startsWith('transformers'))
         .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
@@ -54,6 +57,19 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   // Sprachmodell-Dateien (./models/): speichert die Whisper-Bibliothek selbst
   if (url.pathname.includes('/models/')) return;
+  // Sprach-Bibliothek/Engine: einmal laden, dann immer aus dem Speicher (auch offline)
+  if (url.pathname.includes('/vendor/')) {
+    e.respondWith(
+      caches.open(VENDOR_CACHE).then(async (c) => {
+        const hit = await c.match(e.request, { ignoreSearch: true });
+        if (hit) return hit;
+        const res = await fetch(e.request);
+        if (res.ok) await c.put(e.request, res.clone()).catch(() => {});
+        return res;
+      })
+    );
+    return;
+  }
   e.respondWith(
     fetch(e.request)
       .then((res) => {
