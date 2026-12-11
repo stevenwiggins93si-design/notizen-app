@@ -8,8 +8,12 @@ const HORIZONS = [
   { id: 'mittel', label: 'Mittel' },
   { id: 'lang', label: 'Lang' },
 ];
+// Reiter-Reihenfolge (auch fürs Wischen): drei Zeiträume + Ideen/Sprachnotizen
+const TABS = [...HORIZONS, { id: 'ideen', label: 'Ideen' }];
+const TASK_MAX = 1000;
+const NOTE_MAX = 5000;
 
-const emptyState = () => ({ version: 1, tasks: [], projects: [], lastBackup: null });
+const emptyState = () => ({ version: 1, tasks: [], projects: [], notes: [], lastBackup: null });
 
 function loadState() {
   try {
@@ -35,7 +39,7 @@ function normalize(data) {
     .filter((t) => t && typeof t.id === 'string' && typeof t.text === 'string')
     .map((t) => ({
       id: t.id,
-      text: t.text.slice(0, 200),
+      text: t.text.slice(0, TASK_MAX),
       horizon: HORIZONS.some((h) => h.id === t.horizon) ? t.horizon : 'kurz',
       project: projectIds.has(t.project) ? t.project : null,
       prio: !!t.prio,
@@ -43,7 +47,11 @@ function normalize(data) {
       createdAt: Number(t.createdAt) || Date.now(),
       doneAt: t.done ? Number(t.doneAt) || Date.now() : null,
     }));
-  return { version: 1, tasks, projects, lastBackup: data.lastBackup || null };
+  // Ideen/Sprachnotizen (ältere Sicherungen haben noch keine)
+  const notes = (Array.isArray(data.notes) ? data.notes : [])
+    .filter((n) => n && typeof n.id === 'string' && typeof n.text === 'string')
+    .map((n) => ({ id: n.id, text: n.text.slice(0, NOTE_MAX), createdAt: Number(n.createdAt) || Date.now() }));
+  return { version: 1, tasks, projects, notes, lastBackup: data.lastBackup || null };
 }
 
 let state = loadState();
@@ -110,6 +118,11 @@ function render() {
     view.project = 'all';
   }
   renderTabs();
+  updateAddBar();
+
+  if (view.horizon === 'ideen') { renderIdeen(); return; }
+  $('chips').hidden = false;
+  $('empty').textContent = 'Keine offenen Aufgaben hier.';
   renderChips();
 
   const visible = state.tasks.filter(matchesFilter);
@@ -132,8 +145,8 @@ function render() {
 function renderTabs() {
   const tabs = $('tabs');
   tabs.replaceChildren(
-    ...HORIZONS.map((h) => {
-      const n = state.tasks.filter((t) => !t.done && t.horizon === h.id &&
+    ...TABS.map((h) => {
+      const n = h.id === 'ideen' ? state.notes.length : state.tasks.filter((t) => !t.done && t.horizon === h.id &&
         (view.project === 'all' || (view.project === 'none' ? t.project === null : t.project === view.project))).length;
       const b = document.createElement('button');
       b.setAttribute('role', 'tab');
@@ -143,11 +156,157 @@ function renderTabs() {
       c.className = 'count';
       c.textContent = n;
       b.append(c);
-      b.addEventListener('click', () => { view.horizon = h.id; render(); });
+      b.addEventListener('click', () => showTab(h.id));
       return b;
     })
   );
 }
+
+/** Reiter wechseln; dir = +1/-1 für die Wisch-Animation. */
+function showTab(id, dir = 0) {
+  if (id === view.horizon) return;
+  if (!dir) dir = TABS.findIndex((t) => t.id === id) > TABS.findIndex((t) => t.id === view.horizon) ? 1 : -1;
+  view.horizon = id;
+  render();
+  const main = $('content');
+  main.classList.remove('slide-l', 'slide-r');
+  void main.offsetWidth; // Animation neu starten
+  main.classList.add(dir > 0 ? 'slide-l' : 'slide-r');
+}
+
+/** Eingabezeile passend zum Reiter beschriften. */
+function placeholder() {
+  return view.horizon === 'ideen' ? 'Neue Idee – oder 🎤 tippen' : 'Neue Aufgabe';
+}
+function updateAddBar() {
+  const inp = $('add-input');
+  if (!sprache?.nimmtAuf && !micBusy) inp.placeholder = placeholder();
+  inp.maxLength = view.horizon === 'ideen' ? NOTE_MAX : TASK_MAX;
+}
+
+/* ---------- Ideen / Sprachnotizen ---------- */
+
+function fmtDatum(ts) {
+  const d = new Date(ts), heute = new Date();
+  const tag = d.toDateString() === heute.toDateString() ? 'Heute'
+    : d.toLocaleDateString('de-DE', d.getFullYear() === heute.getFullYear()
+      ? { day: 'numeric', month: 'numeric' } : { day: 'numeric', month: 'numeric', year: 'numeric' });
+  return `${tag}, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function renderIdeen() {
+  $('chips').hidden = true;
+  const notes = [...state.notes].sort((a, b) => b.createdAt - a.createdAt);
+  $('list').replaceChildren(...notes.map(noteItem));
+  $('empty').textContent = 'Noch keine Ideen. Tippe unten aufs Mikrofon und sprich los – der Text wird hier gespeichert.';
+  $('empty').hidden = notes.length > 0;
+  $('done-section').hidden = true;
+}
+
+function noteItem(n) {
+  const li = document.createElement('li');
+  li.className = 'item note';
+  const bg = document.createElement('div');
+  bg.className = 'item-bg';
+  bg.textContent = 'Löschen';
+  const row = document.createElement('div');
+  row.className = 'item-row';
+  const text = document.createElement('span');
+  text.className = 'item-text note-text';
+  text.textContent = n.text;
+  const meta = document.createElement('span');
+  meta.className = 'item-meta';
+  meta.textContent = fmtDatum(n.createdAt);
+  text.append(meta);
+  text.addEventListener('click', () => { if (!row.dataset.swiped) openNote(n.id); });
+  row.append(text);
+  li.append(bg, row);
+  enableSwipe(row, () => deleteNote(n.id));
+  return li;
+}
+
+function addNote(text, undoMsg) {
+  text = text.trim().slice(0, NOTE_MAX);
+  if (!text) return;
+  const note = { id: uid(), text, createdAt: Date.now() };
+  if (undoMsg) withUndo(undoMsg, () => state.notes.push(note));
+  else { state.notes.push(note); save(); render(); }
+}
+
+function deleteNote(id) {
+  const n = state.notes.find((x) => x.id === id);
+  if (!n) return;
+  withUndo(`„${n.text.slice(0, 30)}“ gelöscht`, () => {
+    state.notes = state.notes.filter((x) => x.id !== id);
+  });
+}
+
+const noteDialog = $('note-dialog');
+let editingNote = null;
+
+function openNote(id) {
+  const n = state.notes.find((x) => x.id === id);
+  if (!n) return;
+  editingNote = n.id;
+  $('note-text').value = n.text;
+  $('note-date').textContent = fmtDatum(n.createdAt);
+  noteDialog.showModal();
+}
+
+$('note-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('note-text').value.trim();
+  const n = state.notes.find((x) => x.id === editingNote);
+  if (n && text) { n.text = text.slice(0, NOTE_MAX); save(); }
+  noteDialog.close();
+  render();
+});
+$('note-cancel').addEventListener('click', () => noteDialog.close());
+$('note-delete').addEventListener('click', () => { noteDialog.close(); deleteNote(editingNote); });
+noteDialog.addEventListener('click', (e) => { if (e.target === noteDialog) noteDialog.close(); });
+
+// Idee als Aufgabe übernehmen (Kurz / Mittel / Lang)
+$('note-to-task').replaceChildren(...HORIZONS.map((h) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = h.label;
+  b.addEventListener('click', () => {
+    const text = $('note-text').value.trim().slice(0, TASK_MAX);
+    if (!text) return;
+    noteDialog.close();
+    withUndo(`Als Aufgabe (${h.label}) übernommen`, () => {
+      state.notes = state.notes.filter((x) => x.id !== editingNote);
+      state.tasks.push({ id: uid(), text, horizon: h.id, project: null, prio: false, done: false, createdAt: Date.now(), doneAt: null });
+    });
+  });
+  return b;
+}));
+
+/* ---------- Wischen zwischen den Reitern ---------- */
+
+(function enableTabSwipe() {
+  let x0 = 0, y0 = 0, t0 = 0, aufItem = false, aktiv = false;
+  document.addEventListener('touchstart', (e) => {
+    aktiv = false;
+    if (e.touches.length !== 1 || document.querySelector('dialog[open]')) return;
+    const ziel = e.target;
+    // nicht in der Eingabezeile und nicht in der seitlich scrollbaren Projektleiste
+    if (ziel.closest('.add-bar, .chips, .toast')) return;
+    aufItem = !!ziel.closest('.item-row');
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+    aktiv = true;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!aktiv) return;
+    aktiv = false;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - t0 > 700) return;
+    if (dx < 0 && aufItem) return; // nach links auf einer Zeile = Löschen
+    const i = TABS.findIndex((t) => t.id === view.horizon);
+    const j = i + (dx < 0 ? 1 : -1);
+    if (j >= 0 && j < TABS.length) showTab(TABS[j].id, dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 
 function chip(label, active, onClick) {
   const b = document.createElement('button');
@@ -311,7 +470,8 @@ function addProject() {
 
 $('add-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  addTask($('add-input').value);
+  if (view.horizon === 'ideen') addNote($('add-input').value);
+  else addTask($('add-input').value);
   $('add-input').value = '';
 });
 
@@ -420,8 +580,8 @@ function renderSettings() {
     ? 'Letzte Sicherung: ' + new Date(state.lastBackup).toLocaleDateString('de-DE')
     : 'Noch keine Sicherung gespeichert.';
 
-  const total = state.tasks.length;
-  $('storage-info').textContent = `${total} Aufgabe${total === 1 ? '' : 'n'}, ${state.projects.length} Projekt${state.projects.length === 1 ? '' : 'e'} auf diesem Gerät.`;
+  const total = state.tasks.length, ni = state.notes.length;
+  $('storage-info').textContent = `${total} Aufgabe${total === 1 ? '' : 'n'}, ${ni} Idee${ni === 1 ? '' : 'n'}, ${state.projects.length} Projekt${state.projects.length === 1 ? '' : 'e'} auf diesem Gerät.`;
 }
 
 $('proj-add-settings').addEventListener('click', () => { if (addProject()) { render(); renderSettings(); } });
@@ -447,7 +607,7 @@ $('import-file').addEventListener('change', async (e) => {
   if (!file) return;
   try {
     const data = normalize(JSON.parse(await file.text()));
-    if (!confirm(`Sicherung laden?\nSie enthält ${data.tasks.length} Aufgaben.\nDeine aktuellen Aufgaben werden dadurch ersetzt.`)) return;
+    if (!confirm(`Sicherung laden?\nSie enthält ${data.tasks.length} Aufgaben und ${data.notes.length} Ideen.\nDeine aktuellen Aufgaben werden dadurch ersetzt.`)) return;
     state = data;
     save();
     render();
@@ -462,33 +622,45 @@ $('import-file').addEventListener('change', async (e) => {
 
 const micBtn = $('mic-btn');
 const addInput = $('add-input');
-const PLACEHOLDER = addInput.placeholder;
 let sprache = null; // wird erst beim ersten Tippen geladen
+let micBusy = false; // Modell lädt oder Text wird erkannt
+let micZiel = 'kurz'; // Reiter, auf dem die Aufnahme gestartet wurde
+let ladeProzent = null;
 
 function micStatus(s) {
-  if (s.phase === 'laden' && sprache?.nimmtAuf) return; // Modell lädt still während der Aufnahme
-  micBtn.classList.toggle('rec', s.phase === 'aufnahme');
-  micBtn.classList.toggle('busy', s.phase === 'laden' || s.phase === 'erkennen');
-  micBtn.setAttribute('aria-label', s.phase === 'aufnahme' ? 'Aufnahme beenden' : 'Sprachnotiz aufnehmen');
-  if (s.phase === 'aufnahme') addInput.placeholder = 'Ich höre zu … zum Beenden 🎤 tippen';
-  else if (s.phase === 'laden' && !sprache?.nimmtAuf) addInput.placeholder = `Sprachmodell lädt … ${s.prozent ?? 0} %`;
+  if (s.phase === 'laden') ladeProzent = s.prozent ?? 0;
+  if (s.phase === 'bereit') ladeProzent = null;
+  const laedt = ladeProzent !== null && ladeProzent < 100;
+  micBusy = !sprache?.nimmtAuf && (s.phase === 'laden' || s.phase === 'erkennen');
+  micBtn.classList.toggle('rec', !!sprache?.nimmtAuf);
+  micBtn.classList.toggle('busy', micBusy);
+  micBtn.setAttribute('aria-label', sprache?.nimmtAuf ? 'Aufnahme beenden' : 'Sprachnotiz aufnehmen');
+  if (sprache?.nimmtAuf) {
+    addInput.placeholder = laedt
+      ? `Ich höre zu … (Sprachmodell ${ladeProzent} %)`
+      : 'Ich höre zu … zum Beenden 🎤 tippen';
+  } else if (laedt) addInput.placeholder = `Sprachmodell lädt … ${ladeProzent} % (Bildschirm anlassen)`;
   else if (s.phase === 'erkennen') addInput.placeholder = 'Wird erkannt …';
-  else if (s.phase === 'bereit') addInput.placeholder = PLACEHOLDER;
+  else addInput.placeholder = placeholder();
 }
 
 async function micStoppen() {
   try {
     const text = await sprache.stop();
-    if (text) {
+    if (!text) {
+      addInput.placeholder = 'Nichts verstanden – nochmal versuchen';
+      setTimeout(() => { if (!sprache.nimmtAuf && !micBusy) addInput.placeholder = placeholder(); }, 2500);
+    } else if (micZiel === 'ideen') {
+      addNote(text, 'Sprachnotiz gespeichert'); // auf dem Ideen-Reiter direkt speichern
+    } else {
       addInput.value = (addInput.value ? addInput.value.trimEnd() + ' ' : '') + text;
       addInput.focus();
-    } else {
-      addInput.placeholder = 'Nichts verstanden – nochmal versuchen';
-      setTimeout(() => { if (!sprache.nimmtAuf) addInput.placeholder = PLACEHOLDER; }, 2500);
     }
   } catch (err) {
     micStatus({ phase: 'bereit' });
-    alert('Spracherkennung fehlgeschlagen: ' + err.message);
+    const netz = /fetch|network|load|Netz/i.test(err.message);
+    alert('Spracherkennung fehlgeschlagen: ' + err.message +
+      (netz ? '\n\nDas Sprachmodell konnte nicht vollständig geladen werden. Bitte im WLAN nochmal versuchen und den Bildschirm dabei anlassen – bereits Geladenes bleibt gespeichert.' : ''));
   }
 }
 
@@ -501,7 +673,7 @@ micBtn.addEventListener('click', async () => {
       sprache = new mod.Sprache({ onStatus: micStatus, onAutoStop: micStoppen });
     }
     if (sprache.nimmtAuf) await micStoppen();
-    else await sprache.start();
+    else { micZiel = view.horizon; await sprache.start(); }
   } catch (err) {
     micStatus({ phase: 'bereit' });
     const msg = err?.name === 'NotAllowedError'

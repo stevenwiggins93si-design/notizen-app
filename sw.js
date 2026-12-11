@@ -1,6 +1,6 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei Änderungen an den App-Dateien VERSION hochzählen, damit Handys das Update laden.
-const VERSION = 'notizen-v2';
+const VERSION = 'notizen-v3';
 const CDN_CACHE = 'notizen-cdn-v1'; // Bibliotheken mit fester Versionsnummer, bleiben bei Updates erhalten
 const FILES = [
   './',
@@ -52,6 +52,8 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (url.origin !== self.location.origin) return;
+  // Sprachmodell-Dateien (./models/): speichert die Whisper-Bibliothek selbst
+  if (url.pathname.includes('/models/')) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {

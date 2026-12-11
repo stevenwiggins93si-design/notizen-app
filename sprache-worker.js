@@ -1,11 +1,15 @@
 // Whisper-Spracherkennung im Hintergrund-Thread (läuft komplett im Browser).
-// Nachgeladen werden nur Programmbibliothek (jsdelivr) und Sprachmodell (Hugging Face).
+// Nachgeladen werden nur Programmbibliothek (jsdelivr) und Sprachmodell.
+// Das Modell liegt neben der App unter ./models/ (schnell über GitHub Pages);
+// nur falls es dort fehlt, kommt es von Hugging Face (dort oft sehr langsam).
 // Die Aufnahme selbst verlässt das Gerät nie.
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 
 const MODELL = 'onnx-community/whisper-base';
 
-env.allowLocalModels = false;
+env.allowLocalModels = true;
+env.localModelPath = new URL('./models/', self.location.href).href;
+env.allowRemoteModels = true;
 env.useBrowserCache = true; // Modell nach dem ersten Laden aus dem Browser-Speicher
 
 let asrPromise = null;

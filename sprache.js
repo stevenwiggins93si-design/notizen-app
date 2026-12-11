@@ -26,6 +26,16 @@ export class Sprache {
     this.stream = null;
     this.chunks = [];
     this.timer = null;
+    this.ladeFehler = null; // Fehler beim Laden des Modells (wird beim Erkennen gemeldet)
+    this.wakeLock = null;
+  }
+
+  /** Bildschirm während des Modell-Downloads wach halten (sonst bricht das Handy ab). */
+  async _wach(an) {
+    try {
+      if (an && !this.wakeLock && navigator.wakeLock) this.wakeLock = await navigator.wakeLock.request('screen');
+      if (!an && this.wakeLock) { await this.wakeLock.release(); this.wakeLock = null; }
+    } catch { /* nicht unterstützt – egal */ }
   }
 
   _worker() {
@@ -65,7 +75,15 @@ export class Sprache {
 
   /** Lädt das Sprachmodell (beim ersten Mal ca. 80 MB, danach aus dem Speicher). */
   vorbereiten() {
-    return this._send({ type: 'load' });
+    if (!this._laden) {
+      this.ladeFehler = null;
+      if (!modellSchonGeladen()) this._wach(true);
+      this._laden = this._send({ type: 'load' })
+        .then(() => { try { localStorage.setItem(MODELL_FLAG, '1'); } catch {} })
+        .catch((err) => { this.ladeFehler = err; this._laden = null; throw err; })
+        .finally(() => this._wach(false));
+    }
+    return this._laden;
   }
 
   get nimmtAuf() {
@@ -118,6 +136,8 @@ export class Sprache {
     this.onStatus({ phase: 'erkennen' });
     const audio = await zuMono16k(blob);
     try {
+      await this.vorbereiten(); // falls das Modell noch lädt: warten (Fortschritt wird angezeigt)
+      this.onStatus({ phase: 'erkennen' });
       const text = await this._send({ type: 'run', audio }, [audio.buffer]);
       return aufraeumen(text);
     } finally {

@@ -225,3 +225,31 @@ input[type="text"]:focus { border-color: var(--accent); }
 .hint { color: var(--text-2); font-size: 14px; margin: 0 0 10px; }
 .hint.small { font-size: 12px; color: var(--text-3); margin-top: 12px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Reiter: vier Stück (Kurz, Mittel, Lang, Ideen) */
+.tabs { grid-template-columns: repeat(4, 1fr); }
+.tabs button { font-size: 14px; }
+@media (max-width: 360px) { .tabs button { font-size: 13px; } .tabs .count { margin-left: 2px; } }
+.chips[hidden] { display: none; }
+
+/* Wisch-Animation beim Reiterwechsel */
+#content.slide-l { animation: slide-l 0.2s ease-out; }
+#content.slide-r { animation: slide-r 0.2s ease-out; }
+@keyframes slide-l { from { transform: translateX(28px); opacity: 0.4; } }
+@keyframes slide-r { from { transform: translateX(-28px); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { #content.slide-l, #content.slide-r { animation: none; } }
+body { touch-action: pan-y; }
+
+/* Ideen */
+.note-text { white-space: pre-wrap; }
+.note .item-row { padding: 12px 2px; }
+.empty { padding-inline: 12px; }
+textarea {
+  width: 100%; font: inherit; color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 12px; outline: none; resize: vertical;
+}
+textarea:focus { border-color: var(--accent); }
+#note-date { color: var(--text-3); margin-left: 6px; }

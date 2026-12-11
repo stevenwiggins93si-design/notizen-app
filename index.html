@@ -23,24 +23,26 @@
     </header>
 
     <nav class="tabs" id="tabs" role="tablist"></nav>
-    <div class="chips" id="chips"></div>
+    <div id="content">
+      <div class="chips" id="chips"></div>
 
-    <ul class="list" id="list"></ul>
-    <p class="empty" id="empty" hidden>Keine offenen Aufgaben hier.</p>
+      <ul class="list" id="list"></ul>
+      <p class="empty" id="empty" hidden>Keine offenen Aufgaben hier.</p>
 
-    <section class="done-section" id="done-section" hidden>
-      <button class="done-toggle" id="done-toggle">
-        <span class="chev" aria-hidden="true">›</span> Erledigt (<span id="done-count">0</span>)
-      </button>
-      <ul class="list done" id="done-list" hidden></ul>
-      <button class="link-btn" id="clear-done" hidden>Erledigte löschen</button>
-    </section>
+      <section class="done-section" id="done-section" hidden>
+        <button class="done-toggle" id="done-toggle">
+          <span class="chev" aria-hidden="true">›</span> Erledigt (<span id="done-count">0</span>)
+        </button>
+        <ul class="list done" id="done-list" hidden></ul>
+        <button class="link-btn" id="clear-done" hidden>Erledigte löschen</button>
+      </section>
 
-    <div class="spacer"></div>
+      <div class="spacer"></div>
+    </div>
   </main>
 
   <form class="add-bar" id="add-form" autocomplete="off">
-    <input type="text" id="add-input" placeholder="Neue Aufgabe" enterkeyhint="done" maxlength="200">
+    <input type="text" id="add-input" placeholder="Neue Aufgabe" enterkeyhint="done" maxlength="1000">
     <button type="button" class="mic-btn" id="mic-btn" aria-label="Sprachnotiz aufnehmen" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
@@ -56,7 +58,7 @@
   <dialog id="edit-dialog" class="sheet">
     <form method="dialog" id="edit-form">
       <label class="field-label" for="edit-text">Aufgabe</label>
-      <input type="text" id="edit-text" maxlength="200" required>
+      <input type="text" id="edit-text" maxlength="1000" required>
 
       <span class="field-label">Zeitraum</span>
       <div class="seg" id="edit-horizon"></div>
@@ -73,6 +75,24 @@
         <span class="grow"></span>
         <button type="button" id="edit-cancel">Abbrechen</button>
         <button type="submit" class="primary" id="edit-save">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Idee / Sprachnotiz bearbeiten -->
+  <dialog id="note-dialog" class="sheet">
+    <form method="dialog" id="note-form">
+      <label class="field-label" for="note-text">Idee <span id="note-date"></span></label>
+      <textarea id="note-text" rows="6" maxlength="5000" required></textarea>
+
+      <span class="field-label">Als Aufgabe übernehmen</span>
+      <div class="seg" id="note-to-task"></div>
+
+      <div class="sheet-actions">
+        <button type="button" class="danger" id="note-delete">Löschen</button>
+        <span class="grow"></span>
+        <button type="button" id="note-cancel">Abbrechen</button>
+        <button type="submit" class="primary">Speichern</button>
       </div>
     </form>
   </dialog>
