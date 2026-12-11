@@ -169,6 +169,16 @@ input[type="text"]:focus { border-color: var(--accent); }
   background: var(--accent); color: var(--bg); border-color: var(--accent);
 }
 
+.mic-btn {
+  flex: none; width: 46px; padding: 0;
+  display: grid; place-items: center;
+}
+.mic-btn[hidden] { display: none; }
+.mic-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.mic-btn.rec { background: var(--danger); border-color: var(--danger); color: #fff; animation: mic-puls 1.2s ease-in-out infinite; }
+.mic-btn.busy { opacity: 0.5; pointer-events: none; }
+@keyframes mic-puls { 50% { opacity: 0.65; } }
+
 /* Rückgängig-Hinweis */
 .toast {
   position: fixed; left: 16px; right: 16px;

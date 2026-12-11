@@ -1,11 +1,14 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei Änderungen an den App-Dateien VERSION hochzählen, damit Handys das Update laden.
-const VERSION = 'notizen-v1';
+const VERSION = 'notizen-v2';
+const CDN_CACHE = 'notizen-cdn-v1'; // Bibliotheken mit fester Versionsnummer, bleiben bei Updates erhalten
 const FILES = [
   './',
   './index.html',
   './app.css',
   './app.js',
+  './sprache.js',
+  './sprache-worker.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-180.png',
@@ -20,7 +23,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== CDN_CACHE && !k.startsWith('transformers'))
+        .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -28,6 +32,26 @@ self.addEventListener('activate', (e) => {
 // Erst Netz (für Updates), bei fehlendem Netz aus dem Speicher
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+
+  // Sprachmodell: speichert die Whisper-Bibliothek selbst, nicht doppelt ablegen
+  if (url.hostname.endsWith('huggingface.co') || url.hostname.endsWith('hf.co')) return;
+
+  // Bibliotheken vom CDN: einmal laden, dann immer aus dem Speicher (auch offline)
+  if (url.hostname === 'cdn.jsdelivr.net') {
+    e.respondWith(
+      caches.open(CDN_CACHE).then(async (c) => {
+        const hit = await c.match(e.request);
+        if (hit) return hit;
+        const res = await fetch(e.request);
+        if (res.ok) c.put(e.request, res.clone());
+        return res;
+      })
+    );
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {

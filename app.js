@@ -458,6 +458,61 @@ $('import-file').addEventListener('change', async (e) => {
   }
 });
 
+/* ---------- Sprachnotiz (Whisper im Browser, Code in sprache.js) ---------- */
+
+const micBtn = $('mic-btn');
+const addInput = $('add-input');
+const PLACEHOLDER = addInput.placeholder;
+let sprache = null; // wird erst beim ersten Tippen geladen
+
+function micStatus(s) {
+  if (s.phase === 'laden' && sprache?.nimmtAuf) return; // Modell lädt still während der Aufnahme
+  micBtn.classList.toggle('rec', s.phase === 'aufnahme');
+  micBtn.classList.toggle('busy', s.phase === 'laden' || s.phase === 'erkennen');
+  micBtn.setAttribute('aria-label', s.phase === 'aufnahme' ? 'Aufnahme beenden' : 'Sprachnotiz aufnehmen');
+  if (s.phase === 'aufnahme') addInput.placeholder = 'Ich höre zu … zum Beenden 🎤 tippen';
+  else if (s.phase === 'laden' && !sprache?.nimmtAuf) addInput.placeholder = `Sprachmodell lädt … ${s.prozent ?? 0} %`;
+  else if (s.phase === 'erkennen') addInput.placeholder = 'Wird erkannt …';
+  else if (s.phase === 'bereit') addInput.placeholder = PLACEHOLDER;
+}
+
+async function micStoppen() {
+  try {
+    const text = await sprache.stop();
+    if (text) {
+      addInput.value = (addInput.value ? addInput.value.trimEnd() + ' ' : '') + text;
+      addInput.focus();
+    } else {
+      addInput.placeholder = 'Nichts verstanden – nochmal versuchen';
+      setTimeout(() => { if (!sprache.nimmtAuf) addInput.placeholder = PLACEHOLDER; }, 2500);
+    }
+  } catch (err) {
+    micStatus({ phase: 'bereit' });
+    alert('Spracherkennung fehlgeschlagen: ' + err.message);
+  }
+}
+
+micBtn.addEventListener('click', async () => {
+  try {
+    if (!sprache) {
+      const mod = await import('./sprache.js');
+      if (!mod.modellSchonGeladen() &&
+          !confirm('Für die Spracherkennung wird einmalig ein Sprachmodell geladen (ca. 80 MB, am besten im WLAN).\n\nDeine Aufnahmen bleiben auf dem Handy und werden nicht hochgeladen.\n\nJetzt laden?')) return;
+      sprache = new mod.Sprache({ onStatus: micStatus, onAutoStop: micStoppen });
+    }
+    if (sprache.nimmtAuf) await micStoppen();
+    else await sprache.start();
+  } catch (err) {
+    micStatus({ phase: 'bereit' });
+    const msg = err?.name === 'NotAllowedError'
+      ? 'Kein Zugriff aufs Mikrofon. Bitte in den Browser-Einstellungen erlauben.'
+      : 'Mikrofon konnte nicht gestartet werden: ' + (err?.message || err);
+    alert(msg);
+  }
+});
+
+micBtn.hidden = !(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.Worker);
+
 /* ---------- Start ---------- */
 
 render();
